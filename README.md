@@ -45,6 +45,15 @@ Le maître passe par ton script Google pour joindre les participants : les tél�
 
 ⚠ **Après une mise à jour de `Code.gs`** : recolle le nouveau code dans l'éditeur Apps Script, enregistre, puis va dans **Déployer → Gérer les déploiements → crayon → Nouvelle version → Déployer**. L'URL `/exec` ne change pas.
 
+## Vidéo (pour choisir les images au montage)
+Coche **Filmer aussi** et règle **avant / après** (en secondes). Chaque téléphone filme alors de *avant* s avant l'heure cible jusqu'à *après* s après. En mode maître, ces réglages sont envoyés aux participants avec l'ordre. Mets **Nb d'images = 0** pour ne garder que la vidéo.
+- **Format :** MP4 (H.264) si le téléphone le permet, sinon WebM. Le débit se règle dans Réglages (20 Mbit/s par défaut).
+- **Son :** il est enregistré si l'option est cochée dans Réglages. C'est le moyen le plus précis de caler les vidéos entre elles au montage : un clap, puis la synchro audio automatique de Premiere ou DaVinci Resolve.
+- **Repère dans le nom du fichier :** `20261201_143000_Tel2_VIDEO_debut-2135ms.mp4` signifie que la vidéo commence 2,135 s avant 14:30:00. L'instant cible se trouve donc à 2,135 s dans la vidéo (à une ou deux images près).
+- **Envoi :** les vidéos de plus de 25 Mo partent directement vers Drive, par morceaux de 8 Mo.
+
+⚠ La vidéo a besoin de la nouvelle version de `Code.gs`. Au premier déploiement de cette version, Google redemande une autorisation (« se connecter à un service externe ») : accepte-la.
+
 ## Choix de l'objectif
 Sur chaque téléphone, **Capteur / objectif** liste les caméras que le navigateur peut utiliser : grand-angle, principal, téléobjectif, frontale. Ce choix est propre à chaque téléphone, il n'est pas transmis par le lien partagé. Quand le téléphone le permet, un curseur **Zoom** apparaît aussi.
 

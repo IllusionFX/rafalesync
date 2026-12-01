@@ -81,11 +81,16 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   <div id="launch">
   <label for="target">Heure (chiffres seuls)</label><input id="target" placeholder="14:30:00" inputmode="numeric" maxlength="8" autocomplete="off">
   <div class="row">
-    <div><label for="count">Nb d'images</label><input id="count" type="number" min="1" max="120"></div>
+    <div><label for="count">Nb d'images (0 = aucune)</label><input id="count" type="number" min="0" max="120"></div>
     <div><label for="interval">Intervalle (ms)</label><input id="interval" type="number" min="0" max="10000" step="10"></div>
     <div><label for="preroll">Avance (ms)</label><input id="preroll" type="number" min="0" max="10000" step="10"></div>
   </div>
   <p class="note">Intervalle 0 = chaque image de la vidéo (≈ 30/s). Avance = début de la rafale avant l'heure cible, pour centrer l'action.</p>
+  <div class="row" style="align-items:end">
+    <div><label><input id="vrec" type="checkbox" style="width:auto;min-height:0"> Filmer aussi</label></div>
+    <div><label for="vbefore">Vidéo : avant (s)</label><input id="vbefore" type="number" min="0" max="600" step="0.5"></div>
+    <div><label for="vafter">après (s)</label><input id="vafter" type="number" min="0" max="600" step="0.5"></div>
+  </div>
   </div>
   <button class="btn" id="bCam">Démarrer la caméra</button>
   <div class="row">
@@ -126,6 +131,9 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   <input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
   <label for="secret">Mot de passe du script</label>
   <input id="secret" autocomplete="off">
+  <label for="vbitrate">Débit vidéo (Mbit/s)</label>
+  <input id="vbitrate" type="number" min="2" max="80">
+  <label><input id="mic" type="checkbox" style="width:auto;min-height:0"> Enregistrer le son avec la vidéo (pour synchroniser au montage)</label>
   <label><input id="auto" type="checkbox" style="width:auto;min-height:0"> Envoyer automatiquement après chaque rafale</label>
   <button class="btn" id="bShare">Copier un lien de configuration pour les autres téléphones</button>
   <p class="note">Le lien contient l'heure, la rafale, l'URL et le mot de passe du script. Il ne contient pas le nom du téléphone. Ouvre-le sur chaque téléphone, puis change seulement le nom.</p>
@@ -146,8 +154,8 @@ const video = $('video');
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 
 // ================================================================ réglages
-const FIELDS = ['device','mode','target','delay','count','interval','preroll','res','quality','latency','url','secret'];
-const DEFAULTS = {device:'Tel1',mode:'solo',target:'',delay:'30',selfShoot:'1',count:'10',interval:'0',preroll:'0',res:'1920x1080',quality:'92',latency:'80',url:'',secret:'',auto:'1'};
+const FIELDS = ['device','mode','target','delay','count','interval','preroll','vbefore','vafter','vbitrate','res','quality','latency','url','secret'];
+const DEFAULTS = {device:'Tel1',mode:'solo',target:'',delay:'30',selfShoot:'1',count:'10',interval:'0',preroll:'0',vbefore:'3',vafter:'3',vbitrate:'20',vrec:'0',mic:'1',res:'1920x1080',quality:'92',latency:'80',url:'',secret:'',auto:'1'};
 function loadCfg(){
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('rafalesync') || '{}'); } catch(e) {}
@@ -155,11 +163,13 @@ function loadCfg(){
   for (const f of FIELDS) $(f).value = qs.get(f) ?? saved[f] ?? DEFAULTS[f];
   $('auto').checked = (qs.get('auto') ?? saved.auto ?? DEFAULTS.auto) === '1';
   $('selfShoot').checked = (saved.selfShoot ?? DEFAULTS.selfShoot) === '1';
+  $('vrec').checked = (qs.get('vrec') ?? saved.vrec ?? DEFAULTS.vrec) === '1';
+  $('mic').checked = (saved.mic ?? DEFAULTS.mic) === '1';
   if (location.search) history.replaceState(null, '', location.pathname);
   saveCfg();
 }
 function saveCfg(){
-  const o = {}; for (const f of FIELDS) o[f] = $(f).value.trim(); o.auto = $('auto').checked ? '1' : '0'; o.selfShoot = $('selfShoot').checked ? '1' : '0';
+  const o = {}; for (const f of FIELDS) o[f] = $(f).value.trim(); o.auto = $('auto').checked ? '1' : '0'; o.selfShoot = $('selfShoot').checked ? '1' : '0'; o.vrec = $('vrec').checked ? '1' : '0'; o.mic = $('mic').checked ? '1' : '0';
   try { localStorage.setItem('rafalesync', JSON.stringify(o)); } catch(e) {}
   return o;
 }
@@ -253,14 +263,15 @@ async function startCamera(){
   const [w, h] = $('res').value.split('x').map(Number);
   const lens = localGet('lens');
   const base = {width:{ideal:w}, height:{ideal:h}, frameRate:{ideal:30}};
+  const audio = $('mic').checked ? {echoCancellation:false, noiseSuppression:false, autoGainControl:false} : false;
   try {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({audio:false, video: lens ? {...base, deviceId:{exact:lens}} : {...base, facingMode:{ideal:'environment'}}});
+      stream = await navigator.mediaDevices.getUserMedia({audio, video: lens ? {...base, deviceId:{exact:lens}} : {...base, facingMode:{ideal:'environment'}}});
     } catch(e) {
       if (!lens) throw e;
       log('⚠ Objectif choisi indisponible, retour à l\'objectif principal');
       localSet('lens', '');
-      stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{...base, facingMode:{ideal:'environment'}}});
+      stream = await navigator.mediaDevices.getUserMedia({audio, video:{...base, facingMode:{ideal:'environment'}}});
     }
   } catch(e) {
     log('✗ Caméra refusée ou indisponible : ' + e.message + (isSecureContext ? '' : ' (la page doit être en HTTPS)'));
@@ -355,7 +366,7 @@ function launch(t){
   const c = saveCfg();
   if (mode() !== 'master') return arm(t);
   if (t - Clock.now() < 10000) return log('Mode maître : choisis une heure au moins 10 s dans le futur');
-  const params = {count:+c.count || 10, interval:+c.interval || 0, preroll:+c.preroll || 0};
+  const params = shotParams(c);
   const cmd = {id:Math.random().toString(36).slice(2, 10), target:t, ...params};
   Fleet.lastCmd = cmd;
   sendCommand(cmd);
@@ -365,9 +376,17 @@ function launch(t){
   }
 }
 
+const num = (v, d) => { const n = parseFloat(v); return isFinite(n) ? n : d; };
+function shotParams(c){
+  return {count:num(c.count, 10), interval:num(c.interval, 0), preroll:num(c.preroll, 0),
+          vrec:c.vrec === '1', vbefore:num(c.vbefore, 3), vafter:num(c.vafter, 3)};
+}
 function arm(targetMs, p, cmdId){
   const c = saveCfg();
-  p = p || {count:+c.count, interval:+c.interval, preroll:+c.preroll};
+  p = p || shotParams(c);
+  const count = Math.min(Math.max(Math.round(num(p.count, 10)), 0), 120);
+  if (!count && !p.vrec) return log('Rien à faire : 0 image et pas de vidéo');
+  if (p.vrec && !window.MediaRecorder) return log('✗ Ce navigateur ne sait pas enregistrer de vidéo');
   if (!Clock.ok) return log('Synchronise d\'abord l\'heure');
   if (!stream) return log('Démarre d\'abord la caméra');
   if (targetMs - Clock.now() < 3000) return log('L\'heure doit être au moins 3 s dans le futur');
@@ -376,19 +395,23 @@ function arm(targetMs, p, cmdId){
   armed = {
     target: targetMs, cmdId: cmdId || null,
     start: targetMs - (+p.preroll || 0),
-    count: Math.min(Math.max(+p.count || 1, 1), 120),
+    count,
+    video: p.vrec ? {before: Math.max(num(p.vbefore, 3), 0), after: Math.max(num(p.vafter, 3), 0), state:'wait'} : null,
+    imagesSaved: count === 0,
     interval: Math.max(+p.interval || 0, 0),
     device, session: stamp(targetMs),
     next: -Infinity, taken: 0, frames: [], pending: [], resynced: false, done: false
   };
   requestWakeLock();
   setArmedUi(true);
-  log(`Armé pour ${fmtTime(targetMs)} : ${armed.count} image(s), intervalle ${armed.interval} ms, avance ${+p.preroll || 0} ms`);
+  log(`Armé pour ${fmtTime(targetMs)} : ${armed.count} image(s), intervalle ${armed.interval} ms, avance ${+p.preroll || 0} ms` +
+      (armed.video ? `, vidéo de -${armed.video.before} s à +${armed.video.after} s` : ''));
   Fleet.poll();
 }
 function cancel(quiet){
   if (!armed) return;
   armed.frames.forEach(f => f.bmp.close && f.bmp.close());
+  if (armed.video && armed.video.rec) { armed.video.discard = true; try { armed.video.rec.stop(); } catch(e) {} }
   armed = null; setArmedUi(false); releaseWakeLock();
   if (!quiet) log('Armement annulé');
   Fleet.poll();
@@ -424,7 +447,8 @@ const Fleet = {
   async rpc(payload){
     const url = $('url').value.trim();
     if (!url) throw new Error('URL du script manquante');
-    const r = await fetch(url, {method:'POST', body:JSON.stringify({...payload, secret:$('secret').value.trim()})});
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 15000);   // un relais muet ne bloque pas les suivants
+    const r = await fetch(url, {method:'POST', body:JSON.stringify({...payload, secret:$('secret').value.trim()}), signal:ctl.signal}).finally(() => clearTimeout(to));
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'refusé');
     return j;
@@ -464,7 +488,9 @@ async function handleCmd(cmd){
   if (!stream) { log('Ordre reçu : démarrage de la caméra…'); await startCamera(); }
   if (!stream) return log('✗ Ordre reçu mais caméra indisponible');
   showTime(cmd.target);
-  for (const f of ['count','interval','preroll']) $(f).value = cmd[f];
+  for (const f of ['count','interval','preroll','vbefore','vafter']) if (cmd[f] != null) $(f).value = cmd[f];
+  $('vrec').checked = !!cmd.vrec;
+  if (cmd.vrec && $('mic').checked && !stream.getAudioTracks().length) log('⚠ Pas de micro sur ce flux : vidéo sans son (redémarre la caméra pour l\'ajouter)');
   log('📡 Ordre du maître reçu');
   arm(cmd.target, cmd, cmd.id);
 }
@@ -495,7 +521,7 @@ function onFrame(now, meta){
     log(hasCaptureTime ? 'Horodatage capteur disponible ✓' : '⚠ Pas d\'horodatage capteur : latence estimée utilisée (Réglages)');
   }
   const a = armed;
-  if (!a || a.done || !Clock.ok) return;
+  if (!a || a.done || !a.count || !Clock.ok) return;
   const capPerf = hasCaptureTime ? meta.captureTime : performance.now() - (+$('latency').value || 0);
   const t = Clock.at(capPerf);
   if (t < a.start - frameDur / 2 || t < a.next) return;
@@ -509,7 +535,6 @@ function onFrame(now, meta){
 }
 
 async function finishBurst(a){
-  armed = null; setArmedUi(false); releaseWakeLock();
   await Promise.all(a.pending);
   const q = (+$('quality').value || 92) / 100;
   const canvas = document.createElement('canvas');
@@ -528,9 +553,62 @@ async function finishBurst(a){
   let msg = `✔ Rafale : ${a.frames.length} image(s)`;
   if (offs.length) msg += `, 1re à ${fmtSigned(offs[0])} ms de l'heure cible, dernière à ${fmtSigned(offs[offs.length-1])} ms`;
   log(msg);
+  a.imagesSaved = true;
+  maybeFinish(a);
+}
+// La prise de vue est terminée quand les images ET la vidéo éventuelle sont enregistrées.
+function maybeFinish(a){
+  if (a.finished || !a.imagesSaved || (a.video && a.video.state !== 'done')) return;
+  a.finished = true;
+  if (armed === a) { armed = null; setArmedUi(false); releaseWakeLock(); }
   refreshQueue();
   if ($('auto').checked && $('url').value.trim()) upload();
 }
+
+// ================================================================ vidéo
+function pickMime(){
+  for (const m of ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp9', 'video/webm'])
+    if (MediaRecorder.isTypeSupported(m)) return m;
+  return '';
+}
+function startRec(a){
+  const v = a.video;
+  const mime = pickMime();
+  const chunks = [];
+  let rec;
+  try {
+    rec = new MediaRecorder(stream, {mimeType: mime || undefined, videoBitsPerSecond: num($('vbitrate').value, 20) * 1e6, audioBitsPerSecond: 128000});
+  } catch(e) { v.state = 'done'; log('✗ Vidéo impossible : ' + e.message); return maybeFinish(a); }
+  v.rec = rec; v.state = 'rec';
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstart = () => { v.startNtp = Clock.now(); };
+  rec.onerror = e => log('✗ Erreur vidéo : ' + (e.error && e.error.message));
+  rec.onstop = async () => {
+    v.state = 'done';
+    if (v.discard) return;
+    const type = rec.mimeType || mime || 'video/webm';
+    const ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const blob = new Blob(chunks, {type: type.split(';')[0]});
+    // Le nom indique où se trouve l'heure cible dans la vidéo (ex. -3012ms : la cible est à 3,012 s du début)
+    const off = (v.startNtp || v.callNtp) - a.target;
+    const sign = off >= 0 ? '+' : '-';
+    const name = `${a.session}_${a.device}_VIDEO_debut${sign}${pad(Math.abs(Math.round(off)), 4)}ms.${ext}`;
+    await Store.put({name, session:a.session, blob, mime:type.split(';')[0]});
+    log(`✔ Vidéo : ${((v.stopNtp - (v.startNtp || v.callNtp)) / 1000).toFixed(1)} s, ${(blob.size / 1e6).toFixed(1)} Mo (${ext}), début à ${fmtSigned(off)} ms de l'heure cible`);
+    maybeFinish(a);
+  };
+  v.callNtp = Clock.now();
+  rec.start(1000);
+  log(`⏺ Enregistrement vidéo (${(rec.mimeType || mime || 'format par défaut').split(';')[0]}${stream.getAudioTracks().length ? ', avec son' : ', sans son'})`);
+}
+function videoTick(){
+  const a = armed;
+  if (!a || !a.video || !Clock.ok || !stream) return;
+  const v = a.video, now = Clock.now();
+  if (v.state === 'wait' && now >= a.target - v.before * 1000 - 300) startRec(a);   // 300 ms de marge : le démarrage de l'enregistreur n'est pas instantané
+  else if (v.state === 'rec' && now >= a.target + v.after * 1000 && v.rec.state === 'recording') { v.stopNtp = now; v.rec.stop(); }
+}
+setInterval(videoTick, 20);
 
 // Resynchro périodique pendant l'attente, et dernière resynchro vers T-20 s
 setInterval(() => {
@@ -581,7 +659,7 @@ async function refreshQueue(){
     const list = await Store.all();
     queueCount = list.length;
     const mb = list.reduce((n, p) => n + p.blob.size, 0) / 1e6;
-    $('queue').textContent = list.length ? `${list.length} photo(s) en attente (${mb.toFixed(1)} Mo)` : 'Aucune photo en attente.';
+    $('queue').textContent = list.length ? `${list.length} fichier(s) en attente (${mb.toFixed(1)} Mo)` : 'Aucun fichier en attente.';
     document.querySelector('nav button[data-t=send]').textContent = list.length ? `Envoi (${list.length})` : 'Envoi';
   } catch(e) { $('queue').textContent = 'Stockage local indisponible : ' + e.message; }
 }
@@ -589,7 +667,7 @@ async function refreshQueue(){
 // ================================================================ envoi vers Drive (Apps Script)
 let uploading = false, queueCount = 0;
 const toB64 = blob => new Promise((res, rej) => {
-  const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob);
+  const r = new FileReader(); r.onload = () => { const u = String(r.result); res(u.slice(u.indexOf('base64,') + 7)); }; r.onerror = () => rej(r.error); r.readAsDataURL(blob);
 });
 async function upload(){
   const url = $('url').value.trim();
@@ -599,24 +677,42 @@ async function upload(){
   try {
     const list = (await Store.all()).sort((a, b) => a.name.localeCompare(b.name));
     if (!list.length) return log('Rien à envoyer');
-    log(`Envoi de ${list.length} photo(s)…`);
+    log(`Envoi de ${list.length} fichier(s)…`);
     let ok = 0, i = 0;
     const worker = async () => {
       while (i < list.length){
         const p = list[i++];
         try {
-          const body = JSON.stringify({secret:$('secret').value.trim(), session:p.session, name:p.name, mime:'image/jpeg', data:await toB64(p.blob)});
-          const r = await fetch(url, {method:'POST', body});
-          const j = await r.json();
-          if (!j.ok) throw new Error(j.error || 'refusé');
+          const mime = p.mime || 'image/jpeg';
+          if (p.blob.size > 25e6) await uploadLarge(p, mime);
+          else {
+            const body = JSON.stringify({secret:$('secret').value.trim(), session:p.session, name:p.name, mime, data:await toB64(p.blob)});
+            const r = await fetch(url, {method:'POST', body});
+            const j = await r.json();
+            if (!j.ok) throw new Error(j.error || 'refusé');
+          }
+          if (mime.startsWith('video')) log(`↑ ${p.name}`);
           await Store.del(p.name); ok++;
         } catch(e) { log(`✗ ${p.name} : ${e.message}`); }
         refreshQueue();
       }
     };
     await Promise.all([worker(), worker()]);
-    log(`Envoi Drive : ${ok}/${list.length} photo(s)`);
+    log(`Envoi Drive : ${ok}/${list.length} fichier(s)`);
   } finally { uploading = false; refreshQueue(); }
+}
+// Fichier volumineux (vidéo) : le script ouvre une session d'envoi Drive, la page envoie directement par morceaux de 8 Mo.
+async function uploadLarge(p, mime){
+  const j = await Fleet.rpc({action:'initUpload', session:p.session, name:p.name, mime, size:p.blob.size, origin:location.origin});
+  if (j.duplicate) return;
+  if (!j.uploadUrl) throw new Error('pas d\'adresse d\'envoi');
+  const CH = 8 * 1024 * 1024, size = p.blob.size;
+  for (let off = 0; off < size; off += CH){
+    const end = Math.min(off + CH, size);
+    const r = await fetch(j.uploadUrl, {method:'PUT', headers:{'Content-Range':`bytes ${off}-${end - 1}/${size}`}, body:p.blob.slice(off, end)});
+    if (!(r.ok || r.status === 308)) throw new Error(`Drive HTTP ${r.status}`);
+    if (size > 3 * CH) log(`  ${p.name} : ${Math.round(end / size * 100)} %`);
+  }
 }
 async function saveLocal(){
   const list = await Store.all();
@@ -694,6 +790,7 @@ $('bShare').addEventListener('click', async () => {
   const c = saveCfg(); const qs = new URLSearchParams();
   for (const f of FIELDS) if (f !== 'device' && f !== 'mode' && c[f]) qs.set(f, c[f]);
   if (c.mode !== 'solo') qs.set('mode', 'slave');
+  qs.set('vrec', c.vrec);
   qs.set('auto', c.auto);
   const link = location.origin + location.pathname + '?' + qs;
   try { await navigator.clipboard.writeText(link); log('Lien copié : envoie-le aux autres téléphones'); }

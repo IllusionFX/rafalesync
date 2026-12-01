@@ -20,6 +20,7 @@ function doPost(e) {
     if (p.secret !== SECRET) return reply({ ok: false, error: 'mot de passe incorrect' });
     if (p.action === 'poll') return reply(poll(p));
     if (p.action === 'command') return reply(command(p));
+    if (p.action === 'initUpload') return reply(initUpload(p));
     if (!p.name || !p.data) return reply({ ok: false, error: 'requête incomplète' });
 
     const folder = sessionFolder(String(p.session || 'sans-seance'));
@@ -51,6 +52,34 @@ function sessionFolder(session) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Gros fichiers (vidéos) : ouvre une session d'envoi Drive. Le téléphone envoie ensuite
+ * directement à Google par morceaux, sans passer par le script (limité à ~50 Mo par requête).
+ */
+function initUpload(p) {
+  const folder = sessionFolder(String(p.session || 'sans-seance'));
+  const name = String(p.name).replace(/[\\/]/g, '_');
+  if (folder.getFilesByName(name).hasNext()) return { ok: true, duplicate: true };
+  const res = UrlFetchApp.fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ name: name, parents: [folder.getId()], mimeType: p.mime }),
+      headers: {
+        Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+        'X-Upload-Content-Type': p.mime,
+        'X-Upload-Content-Length': String(p.size),
+        Origin: p.origin  // autorise l'envoi depuis la page web (CORS)
+      },
+      muteHttpExceptions: true
+    });
+  if (res.getResponseCode() !== 200) {
+    return { ok: false, error: 'Drive ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 200) };
+  }
+  const h = res.getAllHeaders();
+  return { ok: true, uploadUrl: h['Location'] || h['location'] };
 }
 
 /** Un téléphone signale son état et récupère le dernier ordre du maître. */
