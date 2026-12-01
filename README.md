@@ -1,0 +1,52 @@
+# RafaleSync, version web
+
+Une page web à ouvrir dans Chrome sur chaque téléphone. À l'heure fixée, tous les téléphones prennent une rafale au même instant, puis envoient les photos dans un dossier Google Drive (un sous-dossier par séance).
+
+Aucune appli à installer, aucune connexion Google sur les téléphones.
+
+## Mise en place (une seule fois, environ 15 min)
+
+### 1. Le script qui reçoit les photos (Google Apps Script)
+1. Dans Google Drive, crée un dossier, par exemple `RafaleSync`. Ouvre-le et copie l'ID qui suit `/folders/` dans l'adresse.
+2. Va sur https://script.google.com, puis **Nouveau projet**, et colle le contenu de `Code.gs`.
+3. Remplace `COLLE_ICI_L_ID_DU_DOSSIER` par l'ID du dossier, et `change-moi` par un mot de passe de ton choix.
+4. **Déployer → Nouveau déploiement**, choisis le type **Application Web** :
+   - Exécuter en tant que : **Moi**
+   - Qui a accès : **Tout le monde**
+5. Autorise l'accès à Drive. Google affiche un écran « appli non validée » : clique sur *Paramètres avancés*, puis *Accéder à… (non sécurisé)*. C'est normal, c'est ton propre script.
+6. Copie l'**URL de l'application Web**, celle qui se termine par `/exec`.
+
+Pour vérifier : ouvre cette URL dans un navigateur. Elle doit afficher `{"ok":true,"message":"RafaleSync est prêt"}`.
+
+### 2. Héberger la page en HTTPS (obligatoire pour la caméra)
+La solution la plus simple est **GitHub Pages**, gratuite :
+1. Crée un dépôt sur github.com, par exemple `rafalesync`, et ajoute-y le fichier `index.html`.
+2. Va dans **Settings → Pages → Branch : main**, puis **Save**.
+3. Une minute plus tard, la page est en ligne sur `https://<ton-pseudo>.github.io/rafalesync/`.
+
+Le dépôt peut être public : la page ne contient ni l'URL du script ni le mot de passe. Ces deux informations restent dans le navigateur de chaque téléphone.
+
+Autres options : Netlify, Cloudflare Pages, ou ton propre serveur, du moment que c'est en HTTPS.
+
+### 3. Configurer les téléphones
+1. Sur un premier téléphone, ouvre la page. Dans **Réglages**, colle l'URL `/exec` et le mot de passe.
+2. Dans **Prise de vue**, règle l'heure, le nombre d'images, l'intervalle et l'avance.
+3. Dans **Réglages**, appuie sur **Copier un lien de configuration** et envoie ce lien aux autres téléphones (SMS, WhatsApp…).
+4. Sur chaque téléphone : ouvre le lien, donne un **nom** (Tel1, Tel2…), appuie sur **Démarrer la caméra**, puis sur **ARMER**.
+
+## Pendant la séance
+- Garde la page **au premier plan**, écran allumé : la page demande au téléphone de ne pas se mettre en veille.
+- L'horloge en grand doit afficher la même chose sur tous les téléphones. La ligne verte indique la précision de la synchro.
+- **Test dans 10 s** permet de faire un essai à blanc.
+
+## Comment la synchro fonctionne
+- **Heure :** la page interroge un serveur d'heure (time.akamai.com) une douzaine de fois et croise les mesures. La précision obtenue est en général de ±5 à 25 ms. La page se resynchronise toutes les 2 minutes, puis une dernière fois environ 20 s avant l'heure.
+- **Images :** la caméra filme en continu. La page retient les images dont l'**heure réelle de capture**, fournie par Chrome, tombe dans la fenêtre voulue. Le délai de traitement de la caméra n'entre donc pas en jeu.
+- **Contrôle :** chaque fichier porte son écart réel avec l'heure cible. Par exemple, `20261201_143000_Tel2_03_+0012ms.jpg` correspond à Tel2, 3e image, capturée 12 ms après 14:30:00.
+
+## Limites par rapport à une appli Android native
+- **Résolution :** les images sont extraites du flux vidéo, donc 1080p ou 4K selon le téléphone, et pas en pleine résolution photo (12 à 50 Mpx).
+- **Cadence :** environ 30 images/s maximum. Entre deux téléphones, l'écart peut aller jusqu'à une demi-image (±17 ms), en plus de l'erreur de synchro.
+- **Navigateur :** utilise **Chrome sur Android**. Safari sur iPhone fonctionne en partie, mais ne fournit pas toujours l'heure de capture. La page utilise alors la « latence estimée » des Réglages et l'indique dans le journal.
+- **Réseau :** si le Wi-Fi bloque time.akamai.com, la page bascule sur d'autres sources moins précises (±50 à 100 ms).
+- **Photos en attente :** elles restent stockées dans le navigateur jusqu'à leur envoi, même si la page est rechargée. « Enregistrer sur ce téléphone » permet de les télécharger directement.

@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>RafaleSync</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--ink:#e6edf3;--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--acc:#58a6ff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--line)}
+header b{font-size:16px}
+#tsrc{font-size:12px;color:var(--dim)}
+.view{position:relative;background:#000;aspect-ratio:4/3;max-height:42vh;width:100%;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain;display:block}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+#camInfo{position:absolute;left:6px;bottom:6px;font-size:11px;background:#000a;padding:2px 6px;border-radius:4px}
+#clock{font-size:clamp(34px,11vw,64px);font-weight:700;text-align:center;padding:6px 0 0;letter-spacing:.5px}
+#sub{text-align:center;font-size:12px;color:var(--dim);padding:0 10px 8px}
+nav{display:flex;border-bottom:1px solid var(--line)}
+nav button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);font:inherit;padding:10px 4px;min-height:44px}
+nav button.on{color:var(--ink);border-color:var(--acc)}
+section{display:none;padding:12px}
+section.on{display:block}
+label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
+input,select{width:100%;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;font:16px ui-monospace,monospace;padding:9px 10px;min-height:44px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.btn{display:block;width:100%;margin-top:10px;min-height:48px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 15px ui-monospace,monospace;cursor:pointer}
+.btn.go{background:#238636;border-color:#2ea043}
+.btn.stop{background:#3d1214;border-color:var(--bad);color:#ffb3ad}
+.btn:disabled{opacity:.45}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two .btn{margin-top:10px}
+#log{margin-top:12px;font-size:11.5px;color:var(--dim);white-space:pre-wrap;max-height:40vh;overflow:auto;border-top:1px solid var(--line);padding-top:8px}
+.note{font-size:12px;color:var(--dim);margin-top:8px}
+.pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;border:1px solid var(--line)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;font-size:11px;max-height:220px}
+#queue{font-size:13px;margin-top:6px}
+</style>
+</head>
+<body>
+<header><b>RafaleSync</b><span id="tsrc">heure : non synchronisée</span></header>
+
+<div class="view">
+  <video id="video" playsinline muted autoplay></video>
+  <div id="flash"></div>
+  <div id="camInfo">caméra arrêtée</div>
+</div>
+<div id="clock">--:--:--.-</div>
+<div id="sub">Appuie sur « Démarrer la caméra »</div>
+
+<nav>
+  <button data-t="shoot" class="on">Prise de vue</button>
+  <button data-t="cfg">Réglages</button>
+  <button data-t="send">Envoi</button>
+</nav>
+
+<section id="shoot" class="on">
+  <div class="row">
+    <div><label for="device">Nom du téléphone</label><input id="device" maxlength="20" autocomplete="off"></div>
+    <div><label for="target">Heure (HH:MM:SS)</label><input id="target" placeholder="14:30:00" inputmode="numeric" autocomplete="off"></div>
+  </div>
+  <div class="row">
+    <div><label for="count">Nb d'images</label><input id="count" type="number" min="1" max="120"></div>
+    <div><label for="interval">Intervalle (ms)</label><input id="interval" type="number" min="0" max="10000" step="10"></div>
+    <div><label for="preroll">Avance (ms)</label><input id="preroll" type="number" min="0" max="10000" step="10"></div>
+  </div>
+  <p class="note">Intervalle 0 = chaque image de la vidéo (≈ 30/s). Avance = début de la rafale avant l'heure cible, pour centrer l'action.</p>
+  <button class="btn" id="bCam">Démarrer la caméra</button>
+  <button class="btn go" id="bArm">ARMER</button>
+  <button class="btn stop" id="bCancel" hidden>Annuler</button>
+  <div class="two">
+    <button class="btn" id="bSync">Resynchro heure</button>
+    <button class="btn" id="bTest">Test dans 10 s</button>
+  </div>
+  <div id="log"></div>
+</section>
+
+<section id="cfg">
+  <label for="res">Résolution vidéo demandée</label>
+  <select id="res">
+    <option value="3840x2160">4K (3840×2160)</option>
+    <option value="1920x1080">Full HD (1920×1080)</option>
+    <option value="1280x720">HD (1280×720)</option>
+  </select>
+  <label for="quality">Qualité JPEG (%)</label>
+  <input id="quality" type="number" min="50" max="100">
+  <label for="latency">Latence estimée (ms), si le navigateur ne fournit pas l'horodatage capteur</label>
+  <input id="latency" type="number" min="0" max="1000">
+  <label for="url">URL du script Google (Apps Script /exec)</label>
+  <input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+  <label for="secret">Mot de passe du script</label>
+  <input id="secret" autocomplete="off">
+  <label><input id="auto" type="checkbox" style="width:auto;min-height:0"> Envoyer automatiquement après chaque rafale</label>
+  <button class="btn" id="bShare">Copier un lien de configuration pour les autres téléphones</button>
+  <p class="note">Le lien contient l'heure, la rafale, l'URL et le mot de passe du script. Il ne contient pas le nom du téléphone. Ouvre-le sur chaque téléphone, puis change seulement le nom.</p>
+</section>
+
+<section id="send">
+  <div id="queue">Aucune photo en attente.</div>
+  <button class="btn go" id="bUpload">Envoyer vers Google Drive</button>
+  <button class="btn" id="bSave">Enregistrer sur ce téléphone</button>
+  <button class="btn stop" id="bClear">Vider la file (supprimer les photos en attente)</button>
+  <p class="note">Les photos restent en mémoire dans le navigateur tant qu'elles ne sont pas envoyées, même si la page est rechargée.</p>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const video = $('video');
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+
+// ================================================================ réglages
+const FIELDS = ['device','target','count','interval','preroll','res','quality','latency','url','secret'];
+const DEFAULTS = {device:'Tel1',target:'',count:'10',interval:'0',preroll:'0',res:'1920x1080',quality:'92',latency:'80',url:'',secret:'',auto:'1'};
+function loadCfg(){
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('rafalesync') || '{}'); } catch(e) {}
+  const qs = new URLSearchParams(location.search);
+  for (const f of FIELDS) $(f).value = qs.get(f) ?? saved[f] ?? DEFAULTS[f];
+  $('auto').checked = (qs.get('auto') ?? saved.auto ?? DEFAULTS.auto) === '1';
+  if (location.search) history.replaceState(null, '', location.pathname);
+  saveCfg();
+}
+function saveCfg(){
+  const o = {}; for (const f of FIELDS) o[f] = $(f).value.trim(); o.auto = $('auto').checked ? '1' : '0';
+  try { localStorage.setItem('rafalesync', JSON.stringify(o)); } catch(e) {}
+  return o;
+}
+document.querySelectorAll('input,select').forEach(el => el.addEventListener('change', saveCfg));
+
+// ================================================================ journal
+function log(msg){
+  const t = Clock.ok ? fmtTime(Clock.now()) : '--:--:--';
+  const el = $('log'); el.textContent = `${t}  ${msg}\n` + el.textContent.slice(0, 6000);
+}
+
+// ================================================================ horloge de référence
+// Chaque mesure donne un intervalle sûr pour (heure serveur - performance.now()).
+// On croise les intervalles : la synchro se resserre à chaque mesure.
+const Clock = {
+  ok:false, off:0, err:Infinity, src:'', lastSync:0,
+  now(){ return performance.now() + this.off; },
+  at(perf){ return perf + this.off; },
+  perfAt(ms){ return ms - this.off; }
+};
+
+async function sampleAkamai(){
+  const t0 = performance.now();
+  const r = await fetch('https://time.akamai.com/?ms&_=' + Math.random(), {cache:'no-store'});
+  const txt = (await r.text()).trim();
+  const t1 = performance.now();
+  const s = parseFloat(txt) * 1000;
+  if (!isFinite(s) || s < 1.6e12) throw new Error('réponse invalide');
+  return {lo: s - t1, hi: s - t0 + 1};
+}
+async function sampleWorldTime(){
+  const t0 = performance.now();
+  const r = await fetch('https://worldtimeapi.org/api/timezone/Etc/UTC?_=' + Math.random(), {cache:'no-store'});
+  const j = await r.json();
+  const t1 = performance.now();
+  const s = Date.parse(j.utc_datetime || j.datetime);
+  if (!isFinite(s)) throw new Error('réponse invalide');
+  return {lo: s - t1, hi: s - t0 + 1};
+}
+// En dernier recours : en-tête Date (à la seconde) du serveur qui héberge la page, affiné par passages de seconde.
+async function sampleDateHeader(){
+  const t0 = performance.now();
+  const r = await fetch(location.pathname + '?_=' + Math.random(), {method:'HEAD', cache:'no-store'});
+  const t1 = performance.now();
+  const d = r.headers.get('Date');
+  if (!d) throw new Error('pas d\'en-tête Date');
+  const s = Date.parse(d);
+  return {lo: s - t1, hi: s + 1000 - t0};
+}
+const SOURCES = [
+  {name:'time.akamai.com', fn:sampleAkamai, n:12, gap:60},
+  {name:'worldtimeapi.org', fn:sampleWorldTime, n:6, gap:150},
+  {name:'serveur de la page', fn:sampleDateHeader, n:36, gap:137}
+];
+let syncing = null;
+function syncClock(quiet){
+  if (syncing) return syncing;
+  syncing = (async () => {
+    for (const src of SOURCES){
+      let lo = -Infinity, hi = Infinity, n = 0, best = null;
+      for (let i = 0; i < src.n; i++){
+        try {
+          const s = await src.fn();
+          n++;
+          if (!best || s.hi - s.lo < best.hi - best.lo) best = s;
+          lo = Math.max(lo, s.lo); hi = Math.min(hi, s.hi);
+        } catch(e) { if (n === 0 && i >= 1) break; }
+        await new Promise(r => setTimeout(r, src.gap));
+      }
+      if (!n) continue;
+      if (lo > hi) { lo = best.lo; hi = best.hi; }   // mesures incohérentes : on garde la plus serrée
+      Clock.off = (lo + hi) / 2; Clock.err = (hi - lo) / 2; Clock.src = src.name;
+      Clock.ok = true; Clock.lastSync = performance.now();
+      if (!quiet) log(`Heure synchronisée via ${src.name} : ±${Clock.err.toFixed(0)} ms, horloge du tél ${fmtSigned(Date.now() - Clock.now())} ms (${n} mesures)`);
+      return true;
+    }
+    log('⚠ Impossible de synchroniser l\'heure (réseau ?)');
+    return false;
+  })().finally(() => { syncing = null; });
+  return syncing;
+}
+
+const fmtSigned = v => (v >= 0 ? '+' : '') + Math.round(v);
+function fmtTime(ms){ const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${Math.floor(d.getMilliseconds()/100)}`; }
+function stamp(ms){ const d = new Date(ms); return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; }
+
+// ================================================================ caméra
+let stream = null, hasCaptureTime = null, frameDur = 33;
+async function startCamera(){
+  stopCamera();
+  const [w, h] = $('res').value.split('x').map(Number);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{
+      facingMode:{ideal:'environment'}, width:{ideal:w}, height:{ideal:h}, frameRate:{ideal:30}}});
+  } catch(e) {
+    log('✗ Caméra refusée ou indisponible : ' + e.message + (isSecureContext ? '' : ' (la page doit être en HTTPS)'));
+    return;
+  }
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  const st = stream.getVideoTracks()[0].getSettings();
+  frameDur = 1000 / (st.frameRate || 30);
+  $('camInfo').textContent = `${st.width}×${st.height} · ${Math.round(st.frameRate || 30)} i/s`;
+  $('bCam').textContent = 'Redémarrer la caméra';
+  hasCaptureTime = null;
+  if (!('requestVideoFrameCallback' in HTMLVideoElement.prototype)) {
+    log('✗ Ce navigateur ne permet pas la capture image par image (utilise Chrome à jour)');
+    return;
+  }
+  video.requestVideoFrameCallback(onFrame);
+  log(`Caméra : ${st.width}×${st.height} à ${Math.round(st.frameRate || 30)} i/s`);
+}
+function stopCamera(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+}
+
+// ================================================================ armement et capture
+let armed = null;
+function parseTarget(txt){
+  const m = txt.trim().match(/^(\d{1,2})[:h.](\d{2})(?:[:m.](\d{2}))?$/);
+  if (!m) return null;
+  const d = new Date(Clock.now());
+  d.setHours(+m[1], +m[2], +(m[3] || 0), 0);
+  return d.getTime();
+}
+
+function arm(targetMs){
+  const c = saveCfg();
+  if (!Clock.ok) return log('Synchronise d\'abord l\'heure');
+  if (!stream) return log('Démarre d\'abord la caméra');
+  if (targetMs - Clock.now() < 3000) return log('L\'heure doit être au moins 3 s dans le futur');
+  const device = (c.device || 'Tel').replace(/[^A-Za-z0-9_-]/g, '') || 'Tel';
+  armed = {
+    target: targetMs,
+    start: targetMs - (+c.preroll || 0),
+    count: Math.min(Math.max(+c.count || 1, 1), 120),
+    interval: Math.max(+c.interval || 0, 0),
+    device, session: stamp(targetMs),
+    next: -Infinity, taken: 0, frames: [], pending: [], resynced: false, done: false
+  };
+  requestWakeLock();
+  setArmedUi(true);
+  log(`Armé pour ${fmtTime(targetMs)} : ${armed.count} image(s), intervalle ${armed.interval} ms, avance ${c.preroll || 0} ms`);
+}
+function cancel(){
+  if (!armed) return;
+  armed.frames.forEach(f => f.bmp.close && f.bmp.close());
+  armed = null; setArmedUi(false); log('Armement annulé');
+}
+function setArmedUi(on){
+  $('bArm').hidden = on; $('bCancel').hidden = !on; $('bTest').disabled = on;
+}
+
+function onFrame(now, meta){
+  if (!stream) return;
+  video.requestVideoFrameCallback(onFrame);
+  if (hasCaptureTime === null) {
+    hasCaptureTime = typeof meta.captureTime === 'number' && meta.captureTime > 0;
+    log(hasCaptureTime ? 'Horodatage capteur disponible ✓' : '⚠ Pas d\'horodatage capteur : latence estimée utilisée (Réglages)');
+  }
+  const a = armed;
+  if (!a || a.done || !Clock.ok) return;
+  const capPerf = hasCaptureTime ? meta.captureTime : performance.now() - (+$('latency').value || 0);
+  const t = Clock.at(capPerf);
+  if (t < a.start - frameDur / 2 || t < a.next) return;
+  // Image retenue : instantané immédiat, encodage JPEG ensuite.
+  a.taken++;
+  a.next = t + a.interval - frameDur / 2;
+  const idx = a.taken;
+  a.pending.push(createImageBitmap(video).then(bmp => { a.frames.push({bmp, t, idx}); }).catch(e => log('Image perdue : ' + e.message)));
+  if (idx === 1) { $('flash').style.opacity = .6; setTimeout(() => $('flash').style.opacity = 0, 60); }
+  if (a.taken >= a.count) { a.done = true; finishBurst(a); }
+}
+
+async function finishBurst(a){
+  armed = null; setArmedUi(false); releaseWakeLock();
+  await Promise.all(a.pending);
+  const q = (+$('quality').value || 92) / 100;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const offs = [];
+  a.frames.sort((x, y) => x.idx - y.idx);
+  for (const f of a.frames){
+    canvas.width = f.bmp.width; canvas.height = f.bmp.height;
+    ctx.drawImage(f.bmp, 0, 0); f.bmp.close();
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', q));
+    const off = f.t - a.target; offs.push(off);
+    const sign = off >= 0 ? '+' : '-';
+    const name = `${a.session}_${a.device}_${pad(f.idx)}_${sign}${pad(Math.abs(Math.round(off)), 4)}ms.jpg`;
+    await Store.put({name, session:a.session, blob});
+  }
+  let msg = `✔ Rafale : ${a.frames.length} image(s)`;
+  if (offs.length) msg += `, 1re à ${fmtSigned(offs[0])} ms de l'heure cible, dernière à ${fmtSigned(offs[offs.length-1])} ms`;
+  log(msg);
+  refreshQueue();
+  if ($('auto').checked && $('url').value.trim()) upload();
+}
+
+// Resynchro périodique pendant l'attente, et dernière resynchro vers T-20 s
+setInterval(() => {
+  const a = armed;
+  if (!a || !Clock.ok) return;
+  const left = a.target - Clock.now();
+  if (!a.resynced && left < 25000 && left > 8000) { a.resynced = true; syncClock(); }
+  else if (left > 30000 && performance.now() - Clock.lastSync > 120000) syncClock(true);
+}, 1000);
+
+// ================================================================ écran allumé
+let wakeLock = null;
+async function requestWakeLock(){
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch(e) { log('⚠ Garde l\'écran allumé manuellement (verrouillage d\'écran non disponible)'); }
+}
+function releaseWakeLock(){ try { wakeLock && wakeLock.release(); } catch(e) {} wakeLock = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { if (armed) requestWakeLock(); }
+  else if (armed) log('⚠ Page masquée : garde-la au premier plan jusqu\'au déclenchement !');
+});
+
+// ================================================================ stockage local (IndexedDB)
+const Store = {
+  db: null,
+  open(){
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('rafalesync', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos', {keyPath:'name'});
+      r.onsuccess = () => res(this.db = r.result);
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(mode, fn){
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('photos', mode); const s = t.objectStore('photos');
+      const out = fn(s); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
+    });
+  },
+  put(o){ return this.tx('readwrite', s => s.put(o)); },
+  del(name){ return this.tx('readwrite', s => s.delete(name)); },
+  all(){ return this.tx('readonly', s => s.getAll()); },
+  clear(){ return this.tx('readwrite', s => s.clear()); }
+};
+async function refreshQueue(){
+  try {
+    const list = await Store.all();
+    const mb = list.reduce((n, p) => n + p.blob.size, 0) / 1e6;
+    $('queue').textContent = list.length ? `${list.length} photo(s) en attente (${mb.toFixed(1)} Mo)` : 'Aucune photo en attente.';
+    document.querySelector('nav button[data-t=send]').textContent = list.length ? `Envoi (${list.length})` : 'Envoi';
+  } catch(e) { $('queue').textContent = 'Stockage local indisponible : ' + e.message; }
+}
+
+// ================================================================ envoi vers Drive (Apps Script)
+let uploading = false;
+const toB64 = blob => new Promise((res, rej) => {
+  const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob);
+});
+async function upload(){
+  const url = $('url').value.trim();
+  if (!url) return log('Renseigne l\'URL du script Google dans Réglages');
+  if (uploading) return;
+  uploading = true;
+  try {
+    const list = (await Store.all()).sort((a, b) => a.name.localeCompare(b.name));
+    if (!list.length) return log('Rien à envoyer');
+    log(`Envoi de ${list.length} photo(s)…`);
+    let ok = 0, i = 0;
+    const worker = async () => {
+      while (i < list.length){
+        const p = list[i++];
+        try {
+          const body = JSON.stringify({secret:$('secret').value.trim(), session:p.session, name:p.name, mime:'image/jpeg', data:await toB64(p.blob)});
+          const r = await fetch(url, {method:'POST', body});
+          const j = await r.json();
+          if (!j.ok) throw new Error(j.error || 'refusé');
+          await Store.del(p.name); ok++;
+        } catch(e) { log(`✗ ${p.name} : ${e.message}`); }
+        refreshQueue();
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    log(`Envoi Drive : ${ok}/${list.length} photo(s)`);
+  } finally { uploading = false; refreshQueue(); }
+}
+async function saveLocal(){
+  const list = await Store.all();
+  if (!list.length) return log('Rien à enregistrer');
+  for (const p of list){
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(p.blob); a.download = p.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    await new Promise(r => setTimeout(r, 250));
+  }
+  log(`${list.length} photo(s) proposées au téléchargement`);
+}
+
+// ================================================================ affichage
+function tick(){
+  if (Clock.ok){
+    const now = Clock.now();
+    const a = armed;
+    if (a && !a.done){
+      const left = Math.max(0, (a.target - now) / 1000);
+      const m = Math.floor(left / 60), s = left - m * 60;
+      $('clock').textContent = `T-${pad(m)}:${s.toFixed(1).padStart(4, '0')}`;
+      $('clock').style.color = left < 10 ? 'var(--bad)' : 'var(--ok)';
+    } else {
+      $('clock').textContent = fmtTime(now);
+      $('clock').style.color = 'var(--ink)';
+    }
+    const age = Math.round((performance.now() - Clock.lastSync) / 1000);
+    $('sub').textContent = `précision ±${Math.round(Clock.err)} ms · horloge du tél ${fmtSigned(Date.now() - now)} ms · synchro il y a ${age} s`;
+    $('sub').style.color = Clock.err <= 25 ? 'var(--ok)' : 'var(--warn)';
+    $('tsrc').textContent = 'heure : ' + Clock.src;
+  }
+  requestAnimationFrame(tick);
+}
+
+// ================================================================ boutons
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('nav button,section').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.t).classList.add('on');
+}));
+$('bCam').addEventListener('click', startCamera);
+$('res').addEventListener('change', () => { if (stream && !armed) startCamera(); });
+$('bSync').addEventListener('click', () => syncClock());
+$('bArm').addEventListener('click', () => {
+  if (!Clock.ok) return log('Synchronise d\'abord l\'heure');
+  const t = parseTarget($('target').value);
+  if (t === null) return log('Heure invalide : format HH:MM:SS');
+  arm(t);
+});
+$('bTest').addEventListener('click', () => { if (Clock.ok) arm(Math.ceil((Clock.now() + 10000) / 1000) * 1000); });
+$('bCancel').addEventListener('click', cancel);
+$('bUpload').addEventListener('click', upload);
+$('bSave').addEventListener('click', saveLocal);
+$('bClear').addEventListener('click', async () => {
+  if ($('bClear').dataset.sure !== '1') { $('bClear').dataset.sure = '1'; $('bClear').textContent = 'Confirmer la suppression ?'; return; }
+  $('bClear').dataset.sure = ''; $('bClear').textContent = 'Vider la file (supprimer les photos en attente)';
+  await Store.clear(); refreshQueue(); log('File vidée');
+});
+$('bShare').addEventListener('click', async () => {
+  const c = saveCfg(); const qs = new URLSearchParams();
+  for (const f of FIELDS) if (f !== 'device' && c[f]) qs.set(f, c[f]);
+  qs.set('auto', c.auto);
+  const link = location.origin + location.pathname + '?' + qs;
+  try { await navigator.clipboard.writeText(link); log('Lien copié : envoie-le aux autres téléphones'); }
+  catch(e) { log('Lien : ' + link); }
+});
+
+loadCfg();
+refreshQueue();
+requestAnimationFrame(tick);
+syncClock();
+if (!isSecureContext) log('⚠ Page non sécurisée : la caméra exige HTTPS');
+}
+</script>
+</body>
+</html>
