@@ -61,7 +61,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 <section id="shoot" class="on">
   <div class="row">
     <div><label for="device">Nom du téléphone</label><input id="device" maxlength="20" autocomplete="off"></div>
-    <div><label for="target">Heure (HH:MM:SS)</label><input id="target" placeholder="14:30:00" inputmode="numeric" autocomplete="off"></div>
+    <div><label for="target">Heure (chiffres seuls)</label><input id="target" placeholder="14:30:00" inputmode="numeric" maxlength="8" autocomplete="off"></div>
   </div>
   <div class="row">
     <div><label for="count">Nb d'images</label><input id="count" type="number" min="1" max="120"></div>
@@ -72,10 +72,12 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
   <button class="btn" id="bCam">Démarrer la caméra</button>
   <button class="btn go" id="bArm">ARMER</button>
   <button class="btn stop" id="bCancel" hidden>Annuler</button>
-  <div class="two">
-    <button class="btn" id="bSync">Resynchro heure</button>
-    <button class="btn" id="bTest">Test dans 10 s</button>
+  <div class="two" style="align-items:end">
+    <div><label for="delay">Délai (s)</label><input id="delay" type="number" min="3" max="86400" inputmode="numeric"></div>
+    <button class="btn" id="bDelay">Démarrer dans 30 s</button>
   </div>
+  <p class="note">Plusieurs téléphones : au-delà de 20 s, l'heure est arrondie à la dizaine de secondes suivante. Des téléphones lancés dans la même fenêtre de 10 s partent donc ensemble. Vérifie que l'heure affichée est la même partout.</p>
+  <button class="btn" id="bSync">Resynchro heure</button>
   <div id="log"></div>
 </section>
 
@@ -114,8 +116,8 @@ const video = $('video');
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 
 // ================================================================ réglages
-const FIELDS = ['device','target','count','interval','preroll','res','quality','latency','url','secret'];
-const DEFAULTS = {device:'Tel1',target:'',count:'10',interval:'0',preroll:'0',res:'1920x1080',quality:'92',latency:'80',url:'',secret:'',auto:'1'};
+const FIELDS = ['device','target','delay','count','interval','preroll','res','quality','latency','url','secret'];
+const DEFAULTS = {device:'Tel1',target:'',delay:'30',count:'10',interval:'0',preroll:'0',res:'1920x1080',quality:'92',latency:'80',url:'',secret:'',auto:'1'};
 function loadCfg(){
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('rafalesync') || '{}'); } catch(e) {}
@@ -246,12 +248,29 @@ function stopCamera(){
 
 // ================================================================ armement et capture
 let armed = null;
+// Accepte 1430, 143000, 14:30, 14:30:00, 14h30…
 function parseTarget(txt){
-  const m = txt.trim().match(/^(\d{1,2})[:h.](\d{2})(?:[:m.](\d{2}))?$/);
-  if (!m) return null;
+  const g = txt.replace(/\D/g, '');
+  if (g.length !== 4 && g.length !== 6) return null;
+  const h = +g.slice(0, 2), m = +g.slice(2, 4), s = +(g.slice(4, 6) || 0);
+  if (h > 23 || m > 59 || s > 59) return null;
   const d = new Date(Clock.now());
-  d.setHours(+m[1], +m[2], +(m[3] || 0), 0);
+  d.setHours(h, m, s, 0);
   return d.getTime();
+}
+// Ajoute les « : » automatiquement pendant la saisie (le clavier numérique n'en a pas)
+function formatTargetInput(){
+  const g = $('target').value.replace(/\D/g, '').slice(0, 6);
+  $('target').value = g.length > 4 ? `${g.slice(0,2)}:${g.slice(2,4)}:${g.slice(4)}` : g.length > 2 ? `${g.slice(0,2)}:${g.slice(2)}` : g;
+}
+function armIn(seconds){
+  if (!Clock.ok) return log('Synchronise d\'abord l\'heure');
+  const sec = Math.max(3, Math.round(+seconds || 30));
+  const step = sec >= 20 ? 10000 : 1000;
+  const t = Math.ceil((Clock.now() + sec * 1000) / step) * step;
+  const d = new Date(t);
+  $('target').value = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  arm(t);
 }
 
 function arm(targetMs){
@@ -278,7 +297,7 @@ function cancel(){
   armed = null; setArmedUi(false); log('Armement annulé');
 }
 function setArmedUi(on){
-  $('bArm').hidden = on; $('bCancel').hidden = !on; $('bTest').disabled = on;
+  $('bArm').hidden = on; $('bCancel').hidden = !on; $('bDelay').disabled = on;
 }
 
 function onFrame(now, meta){
@@ -460,7 +479,9 @@ $('bArm').addEventListener('click', () => {
   if (t === null) return log('Heure invalide : format HH:MM:SS');
   arm(t);
 });
-$('bTest').addEventListener('click', () => { if (Clock.ok) arm(Math.ceil((Clock.now() + 10000) / 1000) * 1000); });
+$('bDelay').addEventListener('click', () => armIn($('delay').value));
+$('delay').addEventListener('input', () => { $('bDelay').textContent = `Démarrer dans ${Math.max(3, Math.round(+$('delay').value || 30))} s`; });
+$('target').addEventListener('input', formatTargetInput);
 $('bCancel').addEventListener('click', cancel);
 $('bUpload').addEventListener('click', upload);
 $('bSave').addEventListener('click', saveLocal);
@@ -479,6 +500,7 @@ $('bShare').addEventListener('click', async () => {
 });
 
 loadCfg();
+$('delay').dispatchEvent(new Event('input'));
 refreshQueue();
 requestAnimationFrame(tick);
 syncClock();

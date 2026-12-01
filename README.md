@@ -37,7 +37,8 @@ Autres options : Netlify, Cloudflare Pages, ou ton propre serveur, du moment que
 ## Pendant la séance
 - Garde la page **au premier plan**, écran allumé : la page demande au téléphone de ne pas se mettre en veille.
 - L'horloge en grand doit afficher la même chose sur tous les téléphones. La ligne verte indique la précision de la synchro.
-- **Test dans 10 s** permet de faire un essai à blanc.
+- **Démarrer dans X s** lance la rafale après un délai (au-delà de 20 s, l'heure est arrondie à la dizaine de secondes, pour que des téléphones lancés à quelques secondes d'écart partent ensemble). Pratique aussi pour un essai à blanc.
+- Le champ Heure se remplit avec les chiffres seuls (143000 donne 14:30:00) : les « : » s'ajoutent tout seuls.
 
 ## Comment la synchro fonctionne
 - **Heure :** la page interroge un serveur d'heure (time.akamai.com) une douzaine de fois et croise les mesures. La précision obtenue est en général de ±5 à 25 ms. La page se resynchronise toutes les 2 minutes, puis une dernière fois environ 20 s avant l'heure.
