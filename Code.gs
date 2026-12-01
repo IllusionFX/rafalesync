@@ -1,5 +1,6 @@
 /**
- * RafaleSync : reçoit les photos envoyées par les téléphones et les range dans Google Drive.
+ * RafaleSync : reçoit les photos envoyées par les téléphones et les range dans Google Drive,
+ * et sert de relais entre le téléphone maître et les participants.
  * Un sous-dossier est créé par séance (ex. 20261201_143000).
  *
  * 1. Remplace FOLDER_ID par l'ID du dossier Drive de destination
@@ -17,6 +18,8 @@ function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
     if (p.secret !== SECRET) return reply({ ok: false, error: 'mot de passe incorrect' });
+    if (p.action === 'poll') return reply(poll(p));
+    if (p.action === 'command') return reply(command(p));
     if (!p.name || !p.data) return reply({ ok: false, error: 'requête incomplète' });
 
     const folder = sessionFolder(String(p.session || 'sans-seance'));
@@ -48,6 +51,32 @@ function sessionFolder(session) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Un téléphone signale son état et récupère le dernier ordre du maître. */
+function poll(p) {
+  const cache = CacheService.getScriptCache();
+  const now = Date.now();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let devices;
+  try {
+    devices = JSON.parse(cache.get('devices') || '{}');
+    devices[String(p.device || 'Tel').slice(0, 20)] = { t: now, role: p.role, state: p.state || {} };
+    for (const k in devices) if (now - devices[k].t > 60000) delete devices[k];
+    cache.put('devices', JSON.stringify(devices), 3600);
+  } finally {
+    lock.releaseLock();
+  }
+  const cmd = JSON.parse(cache.get('cmd') || 'null');
+  return { ok: true, now: now, cmd: cmd, devices: p.role === 'master' ? devices : undefined };
+}
+
+/** Le maître dépose un ordre (déclenchement ou annulation), valable 6 h. */
+function command(p) {
+  if (!p.cmd || !p.cmd.id) return { ok: false, error: 'ordre invalide' };
+  CacheService.getScriptCache().put('cmd', JSON.stringify(p.cmd), 21600);
+  return { ok: true };
 }
 
 function reply(obj) {

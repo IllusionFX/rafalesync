@@ -34,6 +34,22 @@ Autres options : Netlify, Cloudflare Pages, ou ton propre serveur, du moment que
 3. Dans **Réglages**, appuie sur **Copier un lien de configuration** et envoie ce lien aux autres téléphones (SMS, WhatsApp…).
 4. Sur chaque téléphone : ouvre le lien, donne un **nom** (Tel1, Tel2…), appuie sur **Démarrer la caméra**, puis sur **ARMER**.
 
+## Mode maître (un téléphone commande les autres)
+Dans **Prise de vue → Mode** :
+- **Maître**, sur le téléphone qui commande : tu règles l'heure (ou le délai), le nombre d'images, l'intervalle et l'avance, puis tu appuies sur **DÉCLENCHER TOUS LES TÉLÉPHONES** (ou **Tous dans X s**). La liste « Téléphones connectés » affiche l'état de chacun : prêt, armé ✓, caméra arrêtée, précision de l'heure, photos en attente. **Annuler pour tous** annule l'ordre partout.
+- **Participant**, sur les autres téléphones : démarre la caméra et laisse la page ouverte. L'ordre arrive en 3 s environ. Le participant s'arme alors tout seul, avec les réglages du maître.
+- La case « Ce téléphone prend aussi des photos » décide si le maître fait partie de la prise de vue.
+- Le lien de configuration copié depuis le maître ouvre directement les autres téléphones en mode **Participant**.
+
+Le maître passe par ton script Google pour joindre les participants : les téléphones n'ont pas besoin d'être sur le même Wi-Fi, la 4G suffit. Choisis une heure au moins 10 s dans le futur, pour que tout le monde reçoive l'ordre à temps.
+
+⚠ **Après une mise à jour de `Code.gs`** : recolle le nouveau code dans l'éditeur Apps Script, enregistre, puis va dans **Déployer → Gérer les déploiements → crayon → Nouvelle version → Déployer**. L'URL `/exec` ne change pas.
+
+## Choix de l'objectif
+Sur chaque téléphone, **Capteur / objectif** liste les caméras que le navigateur peut utiliser : grand-angle, principal, téléobjectif, frontale. Ce choix est propre à chaque téléphone, il n'est pas transmis par le lien partagé. Quand le téléphone le permet, un curseur **Zoom** apparaît aussi.
+
+Chrome ne voit pas toujours tous les objectifs. Selon le modèle, certains capteurs (souvent l'ultra grand-angle ou le téléobjectif) ne sont pas exposés aux pages web. Seule l'appli photo du constructeur y a accès.
+
 ## Pendant la séance
 - Garde la page **au premier plan**, écran allumé : la page demande au téléphone de ne pas se mettre en veille.
 - L'horloge en grand doit afficher la même chose sur tous les téléphones. La ligne verte indique la précision de la synchro.

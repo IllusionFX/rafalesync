@@ -39,6 +39,12 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outli
 .pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;border:1px solid var(--line)}
 pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;font-size:11px;max-height:220px}
 #queue{font-size:13px;margin-top:6px}
+.box{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:10px;margin-top:12px;font-size:13px}
+.box h3{margin:0 0 6px;font-size:13px;color:var(--dim);font-weight:600}
+#fleet div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid var(--line)}
+#fleet div:first-child{border-top:0}
+#fleet .ok{color:var(--ok)}#fleet .warn{color:var(--warn)}#fleet .bad{color:var(--bad)}
+#slaveMsg{font-size:15px}
 </style>
 </head>
 <body>
@@ -61,22 +67,46 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;paddi
 <section id="shoot" class="on">
   <div class="row">
     <div><label for="device">Nom du téléphone</label><input id="device" maxlength="20" autocomplete="off"></div>
-    <div><label for="target">Heure (chiffres seuls)</label><input id="target" placeholder="14:30:00" inputmode="numeric" maxlength="8" autocomplete="off"></div>
+    <div><label for="mode">Mode</label><select id="mode">
+      <option value="solo">Seul</option>
+      <option value="master">Maître</option>
+      <option value="slave">Participant</option>
+    </select></div>
   </div>
+  <div class="box" id="slaveBox" hidden>
+    <h3>PARTICIPANT</h3>
+    <div id="slaveMsg">En attente d'un ordre du maître…</div>
+    <p class="note">Démarre la caméra puis laisse la page ouverte : l'heure, le nombre d'images, l'intervalle et l'avance viennent du maître.</p>
+  </div>
+  <div id="launch">
+  <label for="target">Heure (chiffres seuls)</label><input id="target" placeholder="14:30:00" inputmode="numeric" maxlength="8" autocomplete="off">
   <div class="row">
     <div><label for="count">Nb d'images</label><input id="count" type="number" min="1" max="120"></div>
     <div><label for="interval">Intervalle (ms)</label><input id="interval" type="number" min="0" max="10000" step="10"></div>
     <div><label for="preroll">Avance (ms)</label><input id="preroll" type="number" min="0" max="10000" step="10"></div>
   </div>
   <p class="note">Intervalle 0 = chaque image de la vidéo (≈ 30/s). Avance = début de la rafale avant l'heure cible, pour centrer l'action.</p>
+  </div>
   <button class="btn" id="bCam">Démarrer la caméra</button>
+  <div class="row">
+    <div><label for="lens">Capteur / objectif</label><select id="lens"><option value="">Automatique (arrière principal)</option></select></div>
+    <div id="zoomBox" hidden><label for="zoom">Zoom <span id="zoomVal"></span></label><input id="zoom" type="range" style="padding:0"></div>
+  </div>
+  <div id="launch2">
   <button class="btn go" id="bArm">ARMER</button>
-  <button class="btn stop" id="bCancel" hidden>Annuler</button>
   <div class="two" style="align-items:end">
     <div><label for="delay">Délai (s)</label><input id="delay" type="number" min="3" max="86400" inputmode="numeric"></div>
     <button class="btn" id="bDelay">Démarrer dans 30 s</button>
   </div>
-  <p class="note">Plusieurs téléphones : au-delà de 20 s, l'heure est arrondie à la dizaine de secondes suivante. Des téléphones lancés dans la même fenêtre de 10 s partent donc ensemble. Vérifie que l'heure affichée est la même partout.</p>
+  <p class="note" id="soloNote">Plusieurs téléphones sans maître : au-delà de 20 s, l'heure est arrondie à la dizaine de secondes suivante. Des téléphones lancés dans la même fenêtre de 10 s partent donc ensemble. Vérifie que l'heure affichée est la même partout.</p>
+  </div>
+  <button class="btn stop" id="bCancel" hidden>Annuler</button>
+  <div class="box" id="masterBox" hidden>
+    <h3>TÉLÉPHONES CONNECTÉS</h3>
+    <div id="fleet">Aucun participant pour l'instant…</div>
+    <label><input id="selfShoot" type="checkbox" style="width:auto;min-height:0"> Ce téléphone prend aussi des photos</label>
+    <button class="btn stop" id="bCancelAll">Annuler pour tous</button>
+  </div>
   <button class="btn" id="bSync">Resynchro heure</button>
   <div id="log"></div>
 </section>
@@ -116,19 +146,20 @@ const video = $('video');
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 
 // ================================================================ réglages
-const FIELDS = ['device','target','delay','count','interval','preroll','res','quality','latency','url','secret'];
-const DEFAULTS = {device:'Tel1',target:'',delay:'30',count:'10',interval:'0',preroll:'0',res:'1920x1080',quality:'92',latency:'80',url:'',secret:'',auto:'1'};
+const FIELDS = ['device','mode','target','delay','count','interval','preroll','res','quality','latency','url','secret'];
+const DEFAULTS = {device:'Tel1',mode:'solo',target:'',delay:'30',selfShoot:'1',count:'10',interval:'0',preroll:'0',res:'1920x1080',quality:'92',latency:'80',url:'',secret:'',auto:'1'};
 function loadCfg(){
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('rafalesync') || '{}'); } catch(e) {}
   const qs = new URLSearchParams(location.search);
   for (const f of FIELDS) $(f).value = qs.get(f) ?? saved[f] ?? DEFAULTS[f];
   $('auto').checked = (qs.get('auto') ?? saved.auto ?? DEFAULTS.auto) === '1';
+  $('selfShoot').checked = (saved.selfShoot ?? DEFAULTS.selfShoot) === '1';
   if (location.search) history.replaceState(null, '', location.pathname);
   saveCfg();
 }
 function saveCfg(){
-  const o = {}; for (const f of FIELDS) o[f] = $(f).value.trim(); o.auto = $('auto').checked ? '1' : '0';
+  const o = {}; for (const f of FIELDS) o[f] = $(f).value.trim(); o.auto = $('auto').checked ? '1' : '0'; o.selfShoot = $('selfShoot').checked ? '1' : '0';
   try { localStorage.setItem('rafalesync', JSON.stringify(o)); } catch(e) {}
   return o;
 }
@@ -220,9 +251,17 @@ let stream = null, hasCaptureTime = null, frameDur = 33;
 async function startCamera(){
   stopCamera();
   const [w, h] = $('res').value.split('x').map(Number);
+  const lens = localGet('lens');
+  const base = {width:{ideal:w}, height:{ideal:h}, frameRate:{ideal:30}};
   try {
-    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{
-      facingMode:{ideal:'environment'}, width:{ideal:w}, height:{ideal:h}, frameRate:{ideal:30}}});
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({audio:false, video: lens ? {...base, deviceId:{exact:lens}} : {...base, facingMode:{ideal:'environment'}}});
+    } catch(e) {
+      if (!lens) throw e;
+      log('⚠ Objectif choisi indisponible, retour à l\'objectif principal');
+      localSet('lens', '');
+      stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{...base, facingMode:{ideal:'environment'}}});
+    }
   } catch(e) {
     log('✗ Caméra refusée ou indisponible : ' + e.message + (isSecureContext ? '' : ' (la page doit être en HTTPS)'));
     return;
@@ -240,6 +279,42 @@ async function startCamera(){
   }
   video.requestVideoFrameCallback(onFrame);
   log(`Caméra : ${st.width}×${st.height} à ${Math.round(st.frameRate || 30)} i/s`);
+  await listLenses();
+  setupZoom();
+  updateSlaveMsg(); Fleet.poll();
+}
+// Réglages propres à ce téléphone (pas dans le lien partagé)
+function localGet(k){ try { return localStorage.getItem('rafalesync_' + k) || ''; } catch(e) { return ''; } }
+function localSet(k, v){ try { localStorage.setItem('rafalesync_' + k, v); } catch(e) {} }
+async function listLenses(){
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const cur = stream ? stream.getVideoTracks()[0].getSettings().deviceId : '';
+  $('lens').innerHTML = '<option value="">Automatique (arrière principal)</option>' + cams.map((d, i) => {
+    const l = d.label || `Caméra ${i + 1}`;
+    const nice = /back|arri|environment/i.test(l) ? `Arrière · ${l}` : /front|avant|user/i.test(l) ? `Avant · ${l}` : l;
+    return `<option value="${esc(d.deviceId)}">${esc(nice)}</option>`;
+  }).join('');
+  $('lens').value = localGet('lens') && cams.some(d => d.deviceId === localGet('lens')) ? localGet('lens') : '';
+  if (cams.length < 2) log('Un seul objectif exposé au navigateur sur ce téléphone');
+  return cur;
+}
+function setupZoom(){
+  const tr = stream && stream.getVideoTracks()[0];
+  const cap = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+  if (!cap.zoom) { $('zoomBox').hidden = true; return; }
+  const z = $('zoom');
+  z.min = cap.zoom.min; z.max = cap.zoom.max; z.step = cap.zoom.step || 0.1;
+  const saved = +localGet('zoom');
+  z.value = saved >= cap.zoom.min && saved <= cap.zoom.max ? saved : tr.getSettings().zoom || cap.zoom.min;
+  $('zoomBox').hidden = false;
+  applyZoom();
+}
+async function applyZoom(){
+  const tr = stream && stream.getVideoTracks()[0];
+  if (!tr) return;
+  $('zoomVal').textContent = '×' + (+$('zoom').value).toFixed(1);
+  try { await tr.applyConstraints({advanced:[{zoom:+$('zoom').value}]}); localSet('zoom', $('zoom').value); }
+  catch(e) { log('Zoom refusé : ' + e.message); }
 }
 function stopCamera(){
   if (stream) stream.getTracks().forEach(t => t.stop());
@@ -263,42 +338,154 @@ function formatTargetInput(){
   const g = $('target').value.replace(/\D/g, '').slice(0, 6);
   $('target').value = g.length > 4 ? `${g.slice(0,2)}:${g.slice(2,4)}:${g.slice(4)}` : g.length > 2 ? `${g.slice(0,2)}:${g.slice(2)}` : g;
 }
+const mode = () => $('mode').value;
+const showTime = t => { const d = new Date(t); $('target').value = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 function armIn(seconds){
   if (!Clock.ok) return log('Synchronise d\'abord l\'heure');
-  const sec = Math.max(3, Math.round(+seconds || 30));
-  const step = sec >= 20 ? 10000 : 1000;
+  const min = mode() === 'master' ? 10 : 3;
+  const sec = Math.max(min, Math.round(+seconds || 30));
+  // Seul : arrondi à 10 s pour que des téléphones lancés séparément tombent d'accord. Maître : heure exacte.
+  const step = mode() === 'solo' && sec >= 20 ? 10000 : 1000;
   const t = Math.ceil((Clock.now() + sec * 1000) / step) * step;
-  const d = new Date(t);
-  $('target').value = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  arm(t);
+  showTime(t);
+  launch(t);
+}
+// Point d'entrée commun : en mode maître, l'ordre part aussi vers les participants.
+function launch(t){
+  const c = saveCfg();
+  if (mode() !== 'master') return arm(t);
+  if (t - Clock.now() < 10000) return log('Mode maître : choisis une heure au moins 10 s dans le futur');
+  const params = {count:+c.count || 10, interval:+c.interval || 0, preroll:+c.preroll || 0};
+  const cmd = {id:Math.random().toString(36).slice(2, 10), target:t, ...params};
+  Fleet.lastCmd = cmd;
+  sendCommand(cmd);
+  if ($('selfShoot').checked) {
+    if (stream) arm(t, params, cmd.id);
+    else log('Ce téléphone ne photographie pas : caméra arrêtée');
+  }
 }
 
-function arm(targetMs){
+function arm(targetMs, p, cmdId){
   const c = saveCfg();
+  p = p || {count:+c.count, interval:+c.interval, preroll:+c.preroll};
   if (!Clock.ok) return log('Synchronise d\'abord l\'heure');
   if (!stream) return log('Démarre d\'abord la caméra');
   if (targetMs - Clock.now() < 3000) return log('L\'heure doit être au moins 3 s dans le futur');
+  if (armed) cancel(true);
   const device = (c.device || 'Tel').replace(/[^A-Za-z0-9_-]/g, '') || 'Tel';
   armed = {
-    target: targetMs,
-    start: targetMs - (+c.preroll || 0),
-    count: Math.min(Math.max(+c.count || 1, 1), 120),
-    interval: Math.max(+c.interval || 0, 0),
+    target: targetMs, cmdId: cmdId || null,
+    start: targetMs - (+p.preroll || 0),
+    count: Math.min(Math.max(+p.count || 1, 1), 120),
+    interval: Math.max(+p.interval || 0, 0),
     device, session: stamp(targetMs),
     next: -Infinity, taken: 0, frames: [], pending: [], resynced: false, done: false
   };
   requestWakeLock();
   setArmedUi(true);
-  log(`Armé pour ${fmtTime(targetMs)} : ${armed.count} image(s), intervalle ${armed.interval} ms, avance ${c.preroll || 0} ms`);
+  log(`Armé pour ${fmtTime(targetMs)} : ${armed.count} image(s), intervalle ${armed.interval} ms, avance ${+p.preroll || 0} ms`);
+  Fleet.poll();
 }
-function cancel(){
+function cancel(quiet){
   if (!armed) return;
   armed.frames.forEach(f => f.bmp.close && f.bmp.close());
-  armed = null; setArmedUi(false); log('Armement annulé');
+  armed = null; setArmedUi(false); releaseWakeLock();
+  if (!quiet) log('Armement annulé');
+  Fleet.poll();
 }
 function setArmedUi(on){
-  $('bArm').hidden = on; $('bCancel').hidden = !on; $('bDelay').disabled = on;
+  $('bArm').disabled = on; $('bCancel').hidden = !on; $('bDelay').disabled = on;
+  updateSlaveMsg();
 }
+function applyMode(){
+  const m = mode();
+  $('slaveBox').hidden = m !== 'slave';
+  $('masterBox').hidden = m !== 'master';
+  $('launch').hidden = $('launch2').hidden = m === 'slave';
+  $('soloNote').hidden = m !== 'solo';
+  $('bArm').textContent = m === 'master' ? 'DÉCLENCHER TOUS LES TÉLÉPHONES' : 'ARMER';
+  $('delay').dispatchEvent(new Event('input'));
+  if (m !== 'solo' && !$('url').value.trim()) log('⚠ Modes maître/participant : renseigne l\'URL du script et le mot de passe dans Réglages');
+  updateSlaveMsg();
+  Fleet.poll();
+}
+function updateSlaveMsg(){
+  if (mode() !== 'slave') return;
+  const parts = [];
+  if (!stream) parts.push('⚠ Caméra arrêtée : appuie sur « Démarrer la caméra »');
+  if (armed && !armed.done) parts.push(`✓ Armé pour ${fmtTime(armed.target).slice(0, 8)} (${armed.count} image(s))`);
+  else parts.push(Fleet.lastSeen ? 'En attente d\'un ordre du maître…' : 'Connexion au relais…');
+  $('slaveMsg').textContent = parts.join('\n');
+}
+
+// ================================================================ maître / participants (relais via le script Google)
+const Fleet = {
+  handled: new Set(), lastCmd: null, lastSeen: 0, busy: false,
+  async rpc(payload){
+    const url = $('url').value.trim();
+    if (!url) throw new Error('URL du script manquante');
+    const r = await fetch(url, {method:'POST', body:JSON.stringify({...payload, secret:$('secret').value.trim()})});
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'refusé');
+    return j;
+  },
+  async poll(){
+    if (mode() === 'solo' || this.busy || !$('url').value.trim()) return;
+    this.busy = true;
+    try {
+      const j = await this.rpc({action:'poll', role:mode(), device:saveCfg().device || 'Tel', state:{
+        cam:!!stream, armed: armed && !armed.done ? armed.target : null,
+        err: Clock.ok ? Math.round(Clock.err) : null, q: queueCount}});
+      this.lastSeen = performance.now();
+      if (mode() === 'slave') handleCmd(j.cmd);
+      if (mode() === 'master') renderFleet(j.devices || {}, j.now);
+    } catch(e) {
+      if (performance.now() - this.lastErr > 15000 || !this.lastErr) { log('Relais injoignable : ' + e.message); this.lastErr = performance.now(); }
+    } finally { this.busy = false; updateSlaveMsg(); }
+  }
+};
+async function sendCommand(cmd){
+  try {
+    await Fleet.rpc({action:'command', cmd});
+    Fleet.lastCmd = cmd;
+    log(cmd.cancel ? 'Annulation envoyée à tous' : `Ordre envoyé : ${fmtTime(cmd.target).slice(0, 8)}, ${cmd.count} image(s), intervalle ${cmd.interval} ms, avance ${cmd.preroll} ms`);
+    Fleet.poll();
+  } catch(e) { log('✗ Ordre non envoyé : ' + e.message); }
+}
+async function handleCmd(cmd){
+  if (!cmd || Fleet.handled.has(cmd.id)) return;
+  Fleet.handled.add(cmd.id);
+  if (cmd.cancel) {
+    if (armed && armed.cmdId === cmd.ref) { cancel(true); log('Annulé par le maître'); }
+    return;
+  }
+  if (!Clock.ok) return log('⚠ Ordre reçu mais heure non synchronisée');
+  if (cmd.target - Clock.now() < 2000) return;   // ordre ancien ou trop tardif
+  if (!stream) { log('Ordre reçu : démarrage de la caméra…'); await startCamera(); }
+  if (!stream) return log('✗ Ordre reçu mais caméra indisponible');
+  showTime(cmd.target);
+  for (const f of ['count','interval','preroll']) $(f).value = cmd[f];
+  log('📡 Ordre du maître reçu');
+  arm(cmd.target, cmd, cmd.id);
+}
+function renderFleet(devices, serverNow){
+  const me = saveCfg().device;
+  const rows = Object.entries(devices).filter(([n, d]) => n !== me && serverNow - d.t < 30000);
+  if (!rows.length) { $('fleet').textContent = 'Aucun participant pour l\'instant…'; return; }
+  const cmd = Fleet.lastCmd;
+  $('fleet').innerHTML = rows.sort().map(([n, d]) => {
+    const st = d.state || {};
+    let txt, cls;
+    if (st.armed) { const okT = cmd && !cmd.cancel && st.armed === cmd.target; txt = `armé ${fmtTime(st.armed).slice(0, 8)}${okT ? ' ✓' : ''}`; cls = okT ? 'ok' : 'warn'; }
+    else if (!st.cam) { txt = 'caméra arrêtée'; cls = 'bad'; }
+    else { txt = 'prêt'; cls = 'ok'; }
+    const err = st.err == null ? 'heure ?' : `±${st.err} ms`;
+    const age = Math.round((serverNow - d.t) / 1000);
+    return `<div><span>${esc(n)}</span><span class="${cls}">${txt}</span><span>${err} · ${age} s${st.q ? ' · ' + st.q + ' en attente' : ''}</span></div>`;
+  }).join('');
+}
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+setInterval(() => Fleet.poll(), 3000);
 
 function onFrame(now, meta){
   if (!stream) return;
@@ -392,6 +579,7 @@ const Store = {
 async function refreshQueue(){
   try {
     const list = await Store.all();
+    queueCount = list.length;
     const mb = list.reduce((n, p) => n + p.blob.size, 0) / 1e6;
     $('queue').textContent = list.length ? `${list.length} photo(s) en attente (${mb.toFixed(1)} Mo)` : 'Aucune photo en attente.';
     document.querySelector('nav button[data-t=send]').textContent = list.length ? `Envoi (${list.length})` : 'Envoi';
@@ -399,7 +587,7 @@ async function refreshQueue(){
 }
 
 // ================================================================ envoi vers Drive (Apps Script)
-let uploading = false;
+let uploading = false, queueCount = 0;
 const toB64 = blob => new Promise((res, rej) => {
   const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob);
 });
@@ -477,12 +665,24 @@ $('bArm').addEventListener('click', () => {
   if (!Clock.ok) return log('Synchronise d\'abord l\'heure');
   const t = parseTarget($('target').value);
   if (t === null) return log('Heure invalide : format HH:MM:SS');
-  arm(t);
+  launch(t);
 });
 $('bDelay').addEventListener('click', () => armIn($('delay').value));
-$('delay').addEventListener('input', () => { $('bDelay').textContent = `Démarrer dans ${Math.max(3, Math.round(+$('delay').value || 30))} s`; });
+$('delay').addEventListener('input', () => { $('bDelay').textContent = `${mode() === 'master' ? 'Tous dans' : 'Démarrer dans'} ${Math.max(mode() === 'master' ? 10 : 3, Math.round(+$('delay').value || 30))} s`; });
 $('target').addEventListener('input', formatTargetInput);
-$('bCancel').addEventListener('click', cancel);
+$('bCancel').addEventListener('click', () => cancel());
+$('bCancelAll').addEventListener('click', () => {
+  if (Fleet.lastCmd && !Fleet.lastCmd.cancel) sendCommand({id:Math.random().toString(36).slice(2, 10), cancel:true, ref:Fleet.lastCmd.id});
+  else log('Aucun ordre en cours');
+  cancel(true);
+});
+$('mode').addEventListener('change', applyMode);
+$('lens').addEventListener('change', () => {
+  if (armed) { log('Objectif non modifiable pendant l\'armement'); $('lens').value = localGet('lens'); return; }
+  localSet('lens', $('lens').value); localSet('zoom', ''); startCamera();
+});
+$('zoom').addEventListener('input', applyZoom);
+$('selfShoot').addEventListener('change', saveCfg);
 $('bUpload').addEventListener('click', upload);
 $('bSave').addEventListener('click', saveLocal);
 $('bClear').addEventListener('click', async () => {
@@ -492,7 +692,8 @@ $('bClear').addEventListener('click', async () => {
 });
 $('bShare').addEventListener('click', async () => {
   const c = saveCfg(); const qs = new URLSearchParams();
-  for (const f of FIELDS) if (f !== 'device' && c[f]) qs.set(f, c[f]);
+  for (const f of FIELDS) if (f !== 'device' && f !== 'mode' && c[f]) qs.set(f, c[f]);
+  if (c.mode !== 'solo') qs.set('mode', 'slave');
   qs.set('auto', c.auto);
   const link = location.origin + location.pathname + '?' + qs;
   try { await navigator.clipboard.writeText(link); log('Lien copié : envoie-le aux autres téléphones'); }
@@ -500,7 +701,7 @@ $('bShare').addEventListener('click', async () => {
 });
 
 loadCfg();
-$('delay').dispatchEvent(new Event('input'));
+applyMode();
 refreshQueue();
 requestAnimationFrame(tick);
 syncClock();
